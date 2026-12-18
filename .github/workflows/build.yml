@@ -1,0 +1,46 @@
+name: Build Flappy Bird (Windows, macOS, Linux)
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main, master]
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-latest
+            target: mac
+            artifact_path: build/mac/flappy
+          - os: ubuntu-latest
+            target: linux
+            artifact_path: build/linux/flappy
+          - os: windows-latest
+            target: windows
+            artifact_path: build/windows/flappy.exe
+
+    runs-on: ${{ matrix.os }}
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install build dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements.txt
+        shell: bash
+
+      - name: Build executable
+        run: python package.py
+
+      - name: Upload build artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: flappy-${{ matrix.target }}
+          path: ${{ matrix.artifact_path }}
