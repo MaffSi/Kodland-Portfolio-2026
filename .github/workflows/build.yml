@@ -1,9 +1,12 @@
-name: Build Flappy Bird (Windows, macOS, Linux)
+name: Build & Release Flappy Bird
 
 on:
   workflow_dispatch:
   push:
     branches: [main, master]
+
+permissions:
+  contents: write
 
 jobs:
   build:
@@ -11,9 +14,10 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - os: macos-latest
-            target: mac
-            artifact_path: build/mac/flappy
+          # Desabilitado por enquanto (runner macOS costuma ficar preso em queue)
+          # - os: macos-latest
+          #   target: mac
+          #   artifact_path: build/mac/flappy
           - os: ubuntu-latest
             target: linux
             artifact_path: build/linux/flappy
@@ -44,3 +48,51 @@ jobs:
         with:
           name: flappy-${{ matrix.target }}
           path: ${{ matrix.artifact_path }}
+
+  release:
+    needs: build
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Download build artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+
+      - name: Prepare release assets
+        run: |
+          mkdir -p release-assets
+          if [ -f artifacts/flappy-linux/flappy ]; then
+            cp artifacts/flappy-linux/flappy release-assets/flappy-linux
+            chmod +x release-assets/flappy-linux
+          fi
+          if [ -f artifacts/flappy-windows/flappy.exe ]; then
+            cp artifacts/flappy-windows/flappy.exe release-assets/flappy-windows.exe
+          fi
+          ls -lh release-assets
+
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="v1.0.${{ github.run_number }}"
+          PREV_TAG=$(git describe --tags --abbrev=0 2>/dev/null || true)
+
+          if [ -n "$PREV_TAG" ]; then
+            CHANGES=$(git log "${PREV_TAG}..HEAD" '--pretty=format:- %s (`%h`)')
+          else
+            CHANGES=$(git log -n 10 '--pretty=format:- %s (`%h`)')
+          fi
+
+          printf "### Downloads\nBaixe o executável abaixo de acordo com seu sistema operacional (**Windows** ou **Linux**).\n\n### Modificações recentes\n%s\n" "$CHANGES" > release-notes.md
+
+          gh release create "$TAG" release-assets/* \
+            --repo "${{ github.repository }}" \
+            --target "${{ github.sha }}" \
+            --title "Flappy Bird $TAG" \
+            --notes-file release-notes.md \
+            --latest
